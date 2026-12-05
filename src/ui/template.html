@@ -39,7 +39,7 @@
       <div class="field">
         <div class="label-row">
           <label for="prompt-input">交给 Gemini 客户端的任务</label>
-          <span class="hint">⌘ + Enter 快速发送</span>
+          <span id="shortcut-hint" class="hint">⌘ / Ctrl + Enter 快速发送</span>
         </div>
         <textarea
           id="prompt-input"
@@ -52,13 +52,17 @@
           <input id="opt-handoff" type="checkbox" checked />
           写入 HANDOFF.md
         </label>
+        <label class="toggle" title="把已完成进度、涉及文件和注意事项一并粘贴到正文，适合 Windows 或未挂载本地目录时使用">
+          <input id="opt-inline" type="checkbox" />
+          正文内联完整上下文
+        </label>
         <label class="toggle">
           <input id="opt-autosend" type="checkbox" checked />
           全自动粘贴并回车发送
         </label>
         <label class="toggle">
           <input id="opt-newchat" type="checkbox" />
-          先新建对话 (⌘N)
+          <span id="label-newchat">先新建对话 (⌘N)</span>
         </label>
       </div>
 

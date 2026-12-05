@@ -136,3 +136,53 @@ test('MCP server exposes UI resource, entrypoints, and dry-run handoff tool', as
 
   fs.rmSync(tmpRoot, { recursive: true, force: true });
 });
+
+test('inlineContext embeds full handoff context for Windows / non-mounted mode', async () => {
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'gemini-handoff-inline-'));
+  const workspaceDir = path.join(tmpRoot, 'win-project');
+  const dataDir = path.join(tmpRoot, 'plugin-data');
+  fs.mkdirSync(workspaceDir, { recursive: true });
+
+  const responses = await runMcpSession(
+    [
+      {
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'initialize',
+        params: {
+          protocolVersion: '2025-03-26',
+          capabilities: {},
+          clientInfo: { name: 'test-client', version: '1.0.0' },
+        },
+      },
+      {
+        jsonrpc: '2.0',
+        id: 2,
+        method: 'tools/call',
+        params: {
+          name: 'send_to_gemini_app',
+          arguments: {
+            workspacePath: workspaceDir,
+            taskTitle: 'Windows 测试',
+            taskPrompt: '检查导出脚本并补充注释',
+            completedSummary: '已完成核心逻辑',
+            changedFiles: ['src/windows.ts'],
+            notes: '不要改接口签名',
+            inlineContext: true,
+            dryRun: true,
+          },
+        },
+      },
+    ],
+    dataDir,
+  );
+
+  const byId = new Map(responses.map((r) => [r.id, r]));
+  const sendRes = byId.get(2).result.structuredContent;
+  assert.ok(sendRes.promptSent.includes('【交接任务】Windows 测试'));
+  assert.ok(sendRes.promptSent.includes('【已完成进度】'));
+  assert.ok(sendRes.promptSent.includes('src/windows.ts'));
+  assert.ok(sendRes.promptSent.includes('【注意事项】不要改接口签名'));
+
+  fs.rmSync(tmpRoot, { recursive: true, force: true });
+});

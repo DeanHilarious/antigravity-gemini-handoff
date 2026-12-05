@@ -6,7 +6,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
 import { buildGeminiPrompt, writeHandoffFile } from './handoff.js';
-import { checkEnvironment, deliverToGeminiApp, openAccessibilitySettings } from './macos.js';
+import { checkEnvironment, deliverToGeminiApp, openAccessibilitySettings } from './platform.js';
 import { appendHistory, loadState, updatePrefs } from './state.js';
 
 const APP_URI = 'ui://gemini-handoff/app.html';
@@ -146,8 +146,9 @@ server.registerTool(
       changedFiles: z.array(z.string()).optional().describe('Modified file paths'),
       notes: z.string().optional().describe('Extra constraints or reminders'),
       writeHandoff: z.boolean().optional().describe('Whether to write HANDOFF.md (default: true)'),
-      autoSend: z.boolean().optional().describe('Auto-paste and press Return in Gemini.app (default: true)'),
-      newChat: z.boolean().optional().describe('Press Cmd+N before pasting (default: false)'),
+      inlineContext: z.boolean().optional().describe('Inline full context into pasted prompt (recommended on Windows)'),
+      autoSend: z.boolean().optional().describe('Auto-paste and press Return/Enter in Gemini app (default: true)'),
+      newChat: z.boolean().optional().describe('Press Cmd+N / Ctrl+N before pasting (default: false)'),
       pasteDelayMs: z.number().int().min(150).max(2000).optional().describe('Delay before pressing Return'),
       dryRun: z.boolean().optional().describe('Test without touching clipboard or desktop UI'),
     },
@@ -156,6 +157,7 @@ server.registerTool(
     const state = loadState(dataDir);
     const workspacePath = (args.workspacePath ?? state.prefs.workspacePath ?? '').trim();
     const writeHandoff = args.writeHandoff ?? state.prefs.writeHandoff;
+    const inlineContext = args.inlineContext ?? state.prefs.inlineContext;
     const autoSend = args.autoSend ?? state.prefs.autoSend;
     const newChat = args.newChat ?? state.prefs.newChat;
     const pasteDelayMs = args.pasteDelayMs ?? state.prefs.pasteDelayMs;
@@ -182,6 +184,7 @@ server.registerTool(
         notes: args.notes,
       },
       handoffPath,
+      inlineContext,
     );
 
     const delivery = deliverToGeminiApp({
@@ -262,6 +265,7 @@ server.registerTool(
     inputSchema: {
       workspacePath: z.string().optional(),
       writeHandoff: z.boolean().optional(),
+      inlineContext: z.boolean().optional(),
       autoSend: z.boolean().optional(),
       newChat: z.boolean().optional(),
       pasteDelayMs: z.number().int().min(150).max(2000).optional(),

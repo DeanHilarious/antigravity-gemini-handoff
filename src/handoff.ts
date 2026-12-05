@@ -79,8 +79,40 @@ export function writeHandoffFile(payload: HandoffPayload): string | undefined {
   return target;
 }
 
-export function buildGeminiPrompt(payload: HandoffPayload, handoffPath?: string): string {
+export function buildGeminiPrompt(
+  payload: HandoffPayload,
+  handoffPath?: string,
+  inlineContext = false,
+): string {
   const task = payload.taskPrompt.trim();
+
+  if (inlineContext) {
+    const sections: string[] = [];
+    const dir = handoffPath
+      ? path.dirname(handoffPath)
+      : payload.workspacePath?.trim()
+      ? expandHome(payload.workspacePath)
+      : '';
+    if (payload.taskTitle?.trim()) {
+      sections.push(`【交接任务】${payload.taskTitle.trim()}`);
+    }
+    if (dir) {
+      sections.push(`【工作目录】${dir}`);
+    }
+    if (payload.completedSummary?.trim()) {
+      sections.push(`【已完成进度】\n${payload.completedSummary.trim()}`);
+    }
+    const files = (payload.changedFiles ?? []).map((f) => f.trim()).filter(Boolean);
+    if (files.length > 0) {
+      sections.push(`【涉及文件】${files.join(', ')}`);
+    }
+    sections.push(`【请继续执行以下任务】\n${task}`);
+    if (payload.notes?.trim()) {
+      sections.push(`【注意事项】${payload.notes.trim()}`);
+    }
+    return sections.join('\n\n');
+  }
+
   if (handoffPath) {
     const dir = path.dirname(handoffPath);
     const hasGeminiMd = fs.existsSync(path.join(dir, 'GEMINI.md'));

@@ -4,6 +4,7 @@ import path from 'node:path';
 export interface HandoffPrefs {
   workspacePath: string;
   writeHandoff: boolean;
+  inlineContext: boolean;
   autoSend: boolean;
   newChat: boolean;
   pasteDelayMs: number;
@@ -30,6 +31,7 @@ const DEFAULT_STATE: PluginState = {
   prefs: {
     workspacePath: '',
     writeHandoff: true,
+    inlineContext: process.platform === 'win32',
     autoSend: true,
     newChat: false,
     pasteDelayMs: 300,

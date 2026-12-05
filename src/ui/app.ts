@@ -7,6 +7,7 @@ import {
 interface HandoffPrefs {
   workspacePath: string;
   writeHandoff: boolean;
+  inlineContext: boolean;
   autoSend: boolean;
   newChat: boolean;
   pasteDelayMs: number;
@@ -60,8 +61,11 @@ const el = {
   changedFiles: document.getElementById('files-input') as HTMLInputElement,
   notes: document.getElementById('notes-input') as HTMLInputElement,
   writeHandoff: document.getElementById('opt-handoff') as HTMLInputElement,
+  inlineContext: document.getElementById('opt-inline') as HTMLInputElement,
   autoSend: document.getElementById('opt-autosend') as HTMLInputElement,
   newChat: document.getElementById('opt-newchat') as HTMLInputElement,
+  newChatLabel: document.getElementById('label-newchat') as HTMLSpanElement,
+  shortcutHint: document.getElementById('shortcut-hint') as HTMLSpanElement,
   sendBtn: document.getElementById('btn-send') as HTMLButtonElement,
   clipBtn: document.getElementById('btn-clip') as HTMLButtonElement,
   banner: document.getElementById('status-banner') as HTMLDivElement,
@@ -120,15 +124,24 @@ function showBanner(
 function renderEnv(env?: EnvironmentStatus) {
   if (!env) return;
   accessibilityGranted = env.accessibilityGranted;
+  const isWin = env.platform === 'win32';
+
+  el.newChatLabel.textContent = isWin ? '先新建对话 (Ctrl+N)' : '先新建对话 (⌘N)';
+  el.shortcutHint.textContent = isWin ? 'Ctrl + Enter 快速发送' : '⌘ + Enter 快速发送';
+
   if (env.geminiAppInstalled) {
     el.geminiBadge.className = 'badge ok';
     el.geminiBadge.textContent = '✓ Gemini 客户端已就绪';
   } else {
-    el.geminiBadge.className = 'badge danger';
-    el.geminiBadge.textContent = '✕ 未找到 Gemini.app';
+    el.geminiBadge.className = isWin ? 'badge warn' : 'badge danger';
+    el.geminiBadge.textContent = isWin ? '⚠ 未检测到 Gemini 客户端' : '✕ 未找到 Gemini.app';
   }
 
-  if (env.accessibilityGranted === true) {
+  if (isWin) {
+    el.accessBadge.className = 'badge badge-btn ok';
+    el.accessBadge.textContent = '✓ Windows 免授权自动发送';
+    el.accessBadge.title = 'Windows 同权限进程无需额外辅助功能授权';
+  } else if (env.accessibilityGranted === true) {
     el.accessBadge.className = 'badge badge-btn ok';
     el.accessBadge.textContent = '✓ 全自动按键已授权';
     el.accessBadge.title = '已开启辅助功能权限';
@@ -138,7 +151,7 @@ function renderEnv(env?: EnvironmentStatus) {
     el.accessBadge.title = '点击直接打开系统设置 → 隐私与安全性 → 辅助功能';
   } else {
     el.accessBadge.className = 'badge badge-btn';
-    el.accessBadge.textContent = 'macOS 自动化';
+    el.accessBadge.textContent = '桌面自动化';
     el.accessBadge.title = '';
   }
 }
@@ -191,6 +204,7 @@ function applyPayload(data?: PanelPayload) {
       el.workspace.value = data.prefs.workspacePath;
     }
     el.writeHandoff.checked = data.prefs.writeHandoff;
+    el.inlineContext.checked = Boolean(data.prefs.inlineContext);
     el.autoSend.checked = data.prefs.autoSend;
     el.newChat.checked = data.prefs.newChat;
   }
@@ -246,6 +260,7 @@ async function persistPrefs() {
       arguments: {
         workspacePath: el.workspace.value.trim(),
         writeHandoff: el.writeHandoff.checked,
+        inlineContext: el.inlineContext.checked,
         autoSend: el.autoSend.checked,
         newChat: el.newChat.checked,
       },
@@ -286,6 +301,7 @@ async function triggerSend(forceAutoSend?: boolean) {
         changedFiles: changedFiles.length ? changedFiles : undefined,
         notes: el.notes.value.trim() || undefined,
         writeHandoff: el.writeHandoff.checked,
+        inlineContext: el.inlineContext.checked,
         autoSend: forceAutoSend ?? el.autoSend.checked,
         newChat: el.newChat.checked,
       },
@@ -314,6 +330,7 @@ el.accessBadge.addEventListener('click', () => {
   }
 });
 el.writeHandoff.addEventListener('change', persistPrefs);
+el.inlineContext.addEventListener('change', persistPrefs);
 el.autoSend.addEventListener('change', persistPrefs);
 el.newChat.addEventListener('change', persistPrefs);
 el.workspace.addEventListener('blur', persistPrefs);

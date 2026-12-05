@@ -10,7 +10,8 @@
     "build": "npm run build:ui && npm run build:server",
     "typecheck": "tsc --noEmit",
     "test": "node --test tests/*.test.mjs",
-    "install:plugin": "bash scripts/install-plugin.sh"
+    "install:plugin": "bash scripts/install-plugin.sh",
+    "install:plugin:win": "powershell -ExecutionPolicy Bypass -File scripts/install-plugin.ps1"
   },
   "dependencies": {
     "@modelcontextprotocol/ext-apps": "^1.0.0",

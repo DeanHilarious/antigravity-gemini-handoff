@@ -1,9 +1,9 @@
 {
   "mcpServers": {
     "handoff": {
-      "command": "bash",
+      "command": "node",
       "args": [
-        "${PLUGIN_ROOT}/bin/gemini-handoff-server",
+        "${PLUGIN_ROOT}/dist/server.mjs",
         "--data-dir=${PLUGIN_DATA}"
       ]
     }
