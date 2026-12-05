@@ -42,6 +42,19 @@ export function expandHome(inputPath: string): string {
   return path.resolve(trimmed);
 }
 
+export function shouldStartNewChatForWorkspace(
+  requestedNewChat: boolean,
+  targetWorkspace?: string,
+  lastWorkspace?: string,
+): boolean {
+  if (requestedNewChat) return true;
+  const target = targetWorkspace?.trim() ? expandHome(targetWorkspace) : '';
+  if (!target) return false;
+  const previous = lastWorkspace?.trim() ? expandHome(lastWorkspace) : '';
+  if (!previous) return true;
+  return target !== previous;
+}
+
 export function formatHandoffMarkdown(payload: HandoffPayload, timestamp = new Date()): string {
   const iso = timestamp.toISOString();
   const title = payload.taskTitle?.trim() || 'Antigravity → Gemini 客户端任务交接';

@@ -8,7 +8,9 @@ import { z } from 'zod';
 import {
   acknowledgeHandoffResult,
   buildGeminiPrompt,
+  expandHome,
   readHandoffResult,
+  shouldStartNewChatForWorkspace,
   writeHandoffFile,
 } from './handoff.js';
 import { checkEnvironment, deliverToGeminiApp, openAccessibilitySettings } from './platform.js';
@@ -181,18 +183,28 @@ server.registerTool(
       writeHandoff: z.boolean().optional().describe('Whether to write HANDOFF.md (default: true)'),
       inlineContext: z.boolean().optional().describe('Inline full context into pasted prompt (recommended on Windows)'),
       autoSend: z.boolean().optional().describe('Auto-paste and press Return/Enter in Gemini app (default: true)'),
-      newChat: z.boolean().optional().describe('Press Cmd+N / Ctrl+N before pasting (default: false)'),
+      newChat: z
+        .boolean()
+        .optional()
+        .describe('Start a new chat before pasting (Cmd+Shift+O on macOS; auto-enabled when workspace changes)'),
       pasteDelayMs: z.number().int().min(150).max(2000).optional().describe('Delay before pressing Return'),
       dryRun: z.boolean().optional().describe('Test without touching clipboard or desktop UI'),
     },
   },
   async (args) => {
     const state = loadState(dataDir);
-    const workspacePath = (args.workspacePath ?? state.prefs.workspacePath ?? '').trim();
+    const rawWorkspacePath = (args.workspacePath ?? state.prefs.workspacePath ?? '').trim();
+    const workspacePath = rawWorkspacePath ? expandHome(rawWorkspacePath) : '';
     const writeHandoff = args.writeHandoff ?? state.prefs.writeHandoff;
     const inlineContext = args.inlineContext ?? state.prefs.inlineContext;
     const autoSend = args.autoSend ?? state.prefs.autoSend;
-    const newChat = args.newChat ?? state.prefs.newChat;
+    const requestedNewChat = args.newChat ?? state.prefs.newChat;
+    const lastDeliveredWorkspace = state.history.find((item) => item.delivered && item.workspacePath)?.workspacePath;
+    const effectiveNewChat = shouldStartNewChatForWorkspace(
+      requestedNewChat,
+      workspacePath,
+      lastDeliveredWorkspace,
+    );
     const pasteDelayMs = args.pasteDelayMs ?? state.prefs.pasteDelayMs;
 
     let handoffPath: string | undefined;
@@ -222,8 +234,9 @@ server.registerTool(
 
     const delivery = deliverToGeminiApp({
       prompt: promptSent,
+      workspacePath: workspacePath || undefined,
       autoSend,
-      newChat,
+      newChat: effectiveNewChat,
       pasteDelayMs,
       dryRun: args.dryRun,
     });

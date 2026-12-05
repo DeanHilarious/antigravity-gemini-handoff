@@ -169,7 +169,7 @@ function renderEnv(env?: EnvironmentStatus) {
   accessibilityGranted = env.accessibilityGranted;
   const isWin = env.platform === 'win32';
 
-  el.newChatLabel.textContent = isWin ? '新建对话 (Ctrl+N)' : '新建对话 (⌘N)';
+  el.newChatLabel.textContent = isWin ? '新建对话 (Ctrl+N)' : '新建对话 (⇧⌘O)';
 
   if (env.geminiAppInstalled) {
     el.geminiBadge.className = 'badge ok';
@@ -242,7 +242,7 @@ function renderSuggestions(tasks?: SuggestedTask[]) {
     sendBtn.addEventListener('click', () => {
       el.taskTitle.value = item.title;
       el.taskPrompt.value = item.taskPrompt;
-      void triggerSend();
+      void triggerSend(undefined, true);
     });
 
     actions.appendChild(editBtn);
@@ -392,7 +392,7 @@ async function persistPrefs() {
   }
 }
 
-async function triggerSend(forceAutoSend?: boolean) {
+async function triggerSend(forceAutoSend?: boolean, forceNewChat?: boolean) {
   if (isSending) return;
   const taskPrompt = el.taskPrompt.value.trim();
   if (!taskPrompt) {
@@ -424,7 +424,7 @@ async function triggerSend(forceAutoSend?: boolean) {
         writeHandoff: el.writeHandoff.checked,
         inlineContext: el.inlineContext.checked,
         autoSend: forceAutoSend ?? el.autoSend.checked,
-        newChat: el.newChat.checked,
+        newChat: forceNewChat ?? el.newChat.checked,
       },
     });
 

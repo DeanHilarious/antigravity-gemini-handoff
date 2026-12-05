@@ -41,7 +41,7 @@ const DEFAULT_STATE: PluginState = {
     writeHandoff: true,
     inlineContext: process.platform === 'win32',
     autoSend: true,
-    newChat: false,
+    newChat: true,
     pasteDelayMs: 300,
   },
   suggestedTasks: [],
