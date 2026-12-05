@@ -22,8 +22,16 @@ export interface HandoffHistoryItem {
   needsAccessibilityPermission?: boolean;
 }
 
+export interface SuggestedTask {
+  id: string;
+  title: string;
+  tag?: string;
+  taskPrompt: string;
+}
+
 export interface PluginState {
   prefs: HandoffPrefs;
+  suggestedTasks: SuggestedTask[];
   history: HandoffHistoryItem[];
 }
 
@@ -36,6 +44,7 @@ const DEFAULT_STATE: PluginState = {
     newChat: false,
     pasteDelayMs: 300,
   },
+  suggestedTasks: [],
   history: [],
 };
 
@@ -55,6 +64,7 @@ export function loadState(dataDir: string): PluginState {
         ...DEFAULT_STATE.prefs,
         ...(raw.prefs ?? {}),
       },
+      suggestedTasks: Array.isArray(raw.suggestedTasks) ? raw.suggestedTasks.slice(0, 6) : [],
       history: Array.isArray(raw.history) ? raw.history.slice(0, 20) : [],
     };
   } catch {
@@ -74,6 +84,20 @@ export function updatePrefs(dataDir: string, patch: Partial<HandoffPrefs>): Plug
     ...state.prefs,
     ...patch,
   };
+  saveState(dataDir, state);
+  return state;
+}
+
+export function saveSuggestedTasks(
+  dataDir: string,
+  tasks: SuggestedTask[],
+  workspacePath?: string,
+): PluginState {
+  const state = loadState(dataDir);
+  state.suggestedTasks = tasks.slice(0, 6);
+  if (workspacePath?.trim()) {
+    state.prefs.workspacePath = workspacePath.trim();
+  }
   saveState(dataDir, state);
   return state;
 }

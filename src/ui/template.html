@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Gemini 客户端接力</title>
+  <title>Gemini 接力</title>
   <style>__INLINE_CSS__</style>
 </head>
 <body>
@@ -11,99 +11,72 @@
     <div class="header">
       <div class="brand">
         <div class="brand-icon">✦</div>
-        <div>
-          <div class="brand-title">Gemini 客户端接力</div>
-          <div class="brand-sub">写入 HANDOFF.md · 自动唤起并粘贴发送</div>
-        </div>
+        <div class="brand-title">Gemini 接力</div>
       </div>
       <div class="badges">
-        <span id="badge-gemini" class="badge">检测客户端…</span>
-        <button id="badge-access" type="button" class="badge badge-btn" title="点击打开系统设置 → 辅助功能">检测权限…</button>
+        <span id="badge-gemini" class="badge">检测中…</span>
+        <button id="badge-access" type="button" class="badge badge-btn" title="点击打开系统设置">权限…</button>
       </div>
     </div>
 
+    <div id="status-banner" class="status-banner" role="status"></div>
+
+    <div class="section">
+      <div class="section-head">
+        <span id="suggest-title" class="section-title">推荐交接</span>
+      </div>
+      <div id="suggest-list" class="suggest-list"></div>
+    </div>
+
     <div class="card">
-      <div class="field">
-        <div class="label-row">
-          <label for="workspace-input">共享工作目录</label>
-          <span class="hint">将写入 HANDOFF.md</span>
-        </div>
-        <input
-          id="workspace-input"
-          class="mono"
-          type="text"
-          placeholder="/Users/yourname/your-project"
-        />
-      </div>
-
-      <div class="field">
-        <div class="label-row">
-          <label for="prompt-input">交给 Gemini 客户端的任务</label>
-          <span id="shortcut-hint" class="hint">⌘ / Ctrl + Enter 快速发送</span>
-        </div>
-        <textarea
-          id="prompt-input"
-          placeholder="例如：请整理 docs/README.md，补充安装步骤和常见问题，并核对最新脚本参数。"
-        ></textarea>
-      </div>
-
-      <div class="toggles">
-        <label class="toggle">
-          <input id="opt-handoff" type="checkbox" checked />
-          写入 HANDOFF.md
-        </label>
-        <label class="toggle" title="把已完成进度、涉及文件和注意事项一并粘贴到正文，适合 Windows 或未挂载本地目录时使用">
-          <input id="opt-inline" type="checkbox" />
-          正文内联完整上下文
-        </label>
-        <label class="toggle">
-          <input id="opt-autosend" type="checkbox" checked />
-          全自动粘贴并回车发送
-        </label>
-        <label class="toggle">
-          <input id="opt-newchat" type="checkbox" />
-          <span id="label-newchat">先新建对话 (⌘N)</span>
-        </label>
-      </div>
-
-      <details class="advanced">
-        <summary>▸ 附加交接上下文（可选：标题 / 已完成进度 / 改动文件 / 注意事项）</summary>
-        <div class="advanced-grid">
-          <div class="field">
-            <label for="title-input">任务标题</label>
-            <input id="title-input" type="text" placeholder="可选，用于 HANDOFF.md 标题与历史记录" />
-          </div>
-          <div class="field">
-            <label for="completed-input">已完成进度摘要</label>
-            <textarea id="completed-input" style="min-height: 60px" placeholder="可选：Antigravity 已经完成的部分"></textarea>
-          </div>
-          <div class="field">
-            <label for="files-input">涉及文件（逗号分隔）</label>
-            <input id="files-input" class="mono" type="text" placeholder="src/index.ts, README.md" />
-          </div>
-          <div class="field">
-            <label for="notes-input">注意事项 / 约束</label>
-            <input id="notes-input" type="text" placeholder="例如：不要改动数据库配置，改完跑一下测试" />
-          </div>
-        </div>
-      </details>
-
+      <textarea
+        id="prompt-input"
+        placeholder="点上方卡片直接派发，或输入自定义任务…"
+      ></textarea>
       <div class="actions">
-        <button id="btn-send" type="button" class="btn-primary">✦ 一键发送到 Gemini 客户端</button>
-        <button id="btn-clip" type="button" class="btn-secondary">仅复制并打开</button>
-      </div>
-
-      <div id="status-banner" class="status-banner" role="status"></div>
-    </div>
-
-    <div class="card">
-      <div class="history-head">
-        <span class="history-title">最近接力记录（点击可回填）</span>
-      </div>
-      <div id="history-list" class="history-list">
-        <div class="empty-history">加载中…</div>
+        <button id="btn-send" type="button" class="btn-primary">✦ 发送到 Gemini</button>
+        <button id="btn-clip" type="button" class="btn-secondary">仅复制</button>
       </div>
     </div>
+
+    <details class="drawer">
+      <summary>⚙ 目录、选项与历史</summary>
+      <div class="drawer-body">
+        <div class="field">
+          <label for="workspace-input">共享目录</label>
+          <input id="workspace-input" class="mono" type="text" placeholder="/path/to/project" />
+        </div>
+
+        <div class="toggles">
+          <label class="toggle"><input id="opt-handoff" type="checkbox" checked />写 HANDOFF.md</label>
+          <label class="toggle"><input id="opt-inline" type="checkbox" />内联上下文</label>
+          <label class="toggle"><input id="opt-autosend" type="checkbox" checked />自动回车</label>
+          <label class="toggle"><input id="opt-newchat" type="checkbox" /><span id="label-newchat">新建对话</span></label>
+        </div>
+
+        <div class="field">
+          <label for="title-input">标题</label>
+          <input id="title-input" type="text" placeholder="可选" />
+        </div>
+        <div class="field">
+          <label for="completed-input">已完成进度</label>
+          <textarea id="completed-input" class="compact-area" placeholder="可选"></textarea>
+        </div>
+        <div class="field">
+          <label for="files-input">涉及文件</label>
+          <input id="files-input" class="mono" type="text" placeholder="src/index.ts, README.md" />
+        </div>
+        <div class="field">
+          <label for="notes-input">备注</label>
+          <input id="notes-input" type="text" placeholder="可选" />
+        </div>
+
+        <div class="history-wrap">
+          <div class="section-title">最近记录</div>
+          <div id="history-list" class="history-list"></div>
+        </div>
+      </div>
+    </details>
   </div>
   <script type="module">__INLINE_JS__</script>
 </body>

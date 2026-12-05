@@ -13,6 +13,13 @@ interface HandoffPrefs {
   pasteDelayMs: number;
 }
 
+interface SuggestedTask {
+  id: string;
+  title: string;
+  tag?: string;
+  taskPrompt: string;
+}
+
 interface HandoffHistoryItem {
   id: string;
   createdAt: string;
@@ -40,6 +47,7 @@ interface PanelPayload {
     changedFiles?: string[];
     notes?: string;
   };
+  suggestedTasks?: SuggestedTask[];
   prefs?: HandoffPrefs;
   history?: HandoffHistoryItem[];
   env?: EnvironmentStatus;
@@ -51,9 +59,32 @@ interface PanelPayload {
   handoffPath?: string | null;
 }
 
+const DEFAULT_SUGGESTIONS: SuggestedTask[] = [
+  {
+    id: 'preset-docs',
+    tag: '文档',
+    title: '整理并补齐 README 文档',
+    taskPrompt: '请结合当前项目代码，整理并更新 README.md，补齐安装步骤、核心用法和常见问题。',
+  },
+  {
+    id: 'preset-tests',
+    tag: '测试',
+    title: '补充边界单元测试',
+    taskPrompt: '请检查当前项目的核心模块，补充遗漏的边界条件单元测试并确保测试通过。',
+  },
+  {
+    id: 'preset-polish',
+    tag: '优化',
+    title: '检查代码注释与报错日志',
+    taskPrompt: '请排查当前目录的潜在报错或边界隐患，并优化关键函数注释与错误提示文案。',
+  },
+];
+
 const el = {
   geminiBadge: document.getElementById('badge-gemini') as HTMLSpanElement,
   accessBadge: document.getElementById('badge-access') as HTMLButtonElement,
+  suggestTitle: document.getElementById('suggest-title') as HTMLSpanElement,
+  suggestList: document.getElementById('suggest-list') as HTMLDivElement,
   workspace: document.getElementById('workspace-input') as HTMLInputElement,
   taskTitle: document.getElementById('title-input') as HTMLInputElement,
   taskPrompt: document.getElementById('prompt-input') as HTMLTextAreaElement,
@@ -65,7 +96,6 @@ const el = {
   autoSend: document.getElementById('opt-autosend') as HTMLInputElement,
   newChat: document.getElementById('opt-newchat') as HTMLInputElement,
   newChatLabel: document.getElementById('label-newchat') as HTMLSpanElement,
-  shortcutHint: document.getElementById('shortcut-hint') as HTMLSpanElement,
   sendBtn: document.getElementById('btn-send') as HTMLButtonElement,
   clipBtn: document.getElementById('btn-clip') as HTMLButtonElement,
   banner: document.getElementById('status-banner') as HTMLDivElement,
@@ -83,10 +113,7 @@ async function openAccessibilityPane() {
     });
     const sc = res.structuredContent as { opened?: boolean; message?: string; env?: EnvironmentStatus } | undefined;
     if (sc?.env) renderEnv(sc.env);
-    showBanner(
-      sc?.opened ? 'warn' : 'danger',
-      sc?.message || '请前往「系统设置 → 隐私与安全性 → 辅助功能」勾选 Antigravity',
-    );
+    showBanner(sc?.opened ? 'warn' : 'danger', sc?.message || '请前往系统设置 → 辅助功能勾选 Antigravity');
   } catch (err) {
     showBanner('danger', '打开系统设置失败', err instanceof Error ? err.message : String(err));
   }
@@ -113,7 +140,7 @@ function showBanner(
     const action = document.createElement('button');
     action.type = 'button';
     action.className = 'banner-action';
-    action.textContent = '打开系统设置 → 辅助功能 ↗';
+    action.textContent = '打开辅助功能设置 ↗';
     action.addEventListener('click', () => {
       void openAccessibilityPane();
     });
@@ -126,33 +153,88 @@ function renderEnv(env?: EnvironmentStatus) {
   accessibilityGranted = env.accessibilityGranted;
   const isWin = env.platform === 'win32';
 
-  el.newChatLabel.textContent = isWin ? '先新建对话 (Ctrl+N)' : '先新建对话 (⌘N)';
-  el.shortcutHint.textContent = isWin ? 'Ctrl + Enter 快速发送' : '⌘ + Enter 快速发送';
+  el.newChatLabel.textContent = isWin ? '新建对话 (Ctrl+N)' : '新建对话 (⌘N)';
 
   if (env.geminiAppInstalled) {
     el.geminiBadge.className = 'badge ok';
-    el.geminiBadge.textContent = '✓ Gemini 客户端已就绪';
+    el.geminiBadge.textContent = '✓ 客户端';
   } else {
     el.geminiBadge.className = isWin ? 'badge warn' : 'badge danger';
-    el.geminiBadge.textContent = isWin ? '⚠ 未检测到 Gemini 客户端' : '✕ 未找到 Gemini.app';
+    el.geminiBadge.textContent = '未检测到客户端';
   }
 
   if (isWin) {
     el.accessBadge.className = 'badge badge-btn ok';
-    el.accessBadge.textContent = '✓ Windows 免授权自动发送';
-    el.accessBadge.title = 'Windows 同权限进程无需额外辅助功能授权';
+    el.accessBadge.textContent = '✓ 免授权';
+    el.accessBadge.title = 'Windows 同权限免授权';
   } else if (env.accessibilityGranted === true) {
     el.accessBadge.className = 'badge badge-btn ok';
-    el.accessBadge.textContent = '✓ 全自动按键已授权';
-    el.accessBadge.title = '已开启辅助功能权限';
+    el.accessBadge.textContent = '✓ 已授权';
+    el.accessBadge.title = '辅助功能权限已开启';
   } else if (env.accessibilityGranted === false) {
     el.accessBadge.className = 'badge badge-btn warn';
-    el.accessBadge.textContent = '⚠ 需开启辅助功能权限 ↗';
-    el.accessBadge.title = '点击直接打开系统设置 → 隐私与安全性 → 辅助功能';
+    el.accessBadge.textContent = '⚠ 辅助功能 ↗';
+    el.accessBadge.title = '点击打开系统设置 → 隐私与安全性 → 辅助功能';
   } else {
     el.accessBadge.className = 'badge badge-btn';
-    el.accessBadge.textContent = '桌面自动化';
+    el.accessBadge.textContent = '自动化';
     el.accessBadge.title = '';
+  }
+}
+
+function renderSuggestions(tasks?: SuggestedTask[]) {
+  const list = tasks && tasks.length > 0 ? tasks : DEFAULT_SUGGESTIONS;
+  el.suggestTitle.textContent = tasks && tasks.length > 0 ? '推荐交接（基于当前任务）' : '快捷交接';
+  el.suggestList.innerHTML = '';
+
+  for (const item of list) {
+    const card = document.createElement('div');
+    card.className = 'suggest-card';
+
+    const main = document.createElement('div');
+    main.className = 'suggest-main';
+
+    const tag = document.createElement('span');
+    tag.className = 'suggest-tag';
+    tag.textContent = item.tag || '推荐';
+
+    const name = document.createElement('span');
+    name.className = 'suggest-name';
+    name.textContent = item.title;
+    name.title = item.taskPrompt;
+
+    main.appendChild(tag);
+    main.appendChild(name);
+
+    const actions = document.createElement('div');
+    actions.className = 'suggest-actions';
+
+    const editBtn = document.createElement('button');
+    editBtn.type = 'button';
+    editBtn.className = 'btn-mini btn-mini-edit';
+    editBtn.textContent = '填入';
+    editBtn.addEventListener('click', () => {
+      el.taskTitle.value = item.title;
+      el.taskPrompt.value = item.taskPrompt;
+      el.taskPrompt.focus();
+    });
+
+    const sendBtn = document.createElement('button');
+    sendBtn.type = 'button';
+    sendBtn.className = 'btn-mini btn-mini-send';
+    sendBtn.textContent = '一键发送 ↗';
+    sendBtn.addEventListener('click', () => {
+      el.taskTitle.value = item.title;
+      el.taskPrompt.value = item.taskPrompt;
+      void triggerSend();
+    });
+
+    actions.appendChild(editBtn);
+    actions.appendChild(sendBtn);
+
+    card.appendChild(main);
+    card.appendChild(actions);
+    el.suggestList.appendChild(card);
   }
 }
 
@@ -160,13 +242,13 @@ function renderHistory(history: HandoffHistoryItem[] = []) {
   el.historyList.innerHTML = '';
   if (!history.length) {
     const empty = document.createElement('div');
-    empty.className = 'empty-history';
-    empty.textContent = '暂无接力记录，发送第一条任务后会保存在这里';
+    empty.className = 'history-item-meta';
+    empty.textContent = '暂无记录';
     el.historyList.appendChild(empty);
     return;
   }
 
-  for (const item of history.slice(0, 6)) {
+  for (const item of history.slice(0, 5)) {
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'history-item';
@@ -218,6 +300,9 @@ function applyPayload(data?: PanelPayload) {
     }
     if (data.draft.notes) el.notes.value = data.draft.notes;
   }
+  if (data.suggestedTasks !== undefined) {
+    renderSuggestions(data.suggestedTasks);
+  }
   if (data.history) {
     renderHistory(data.history);
   }
@@ -235,12 +320,12 @@ function applyPayload(data?: PanelPayload) {
   }
 }
 
-const app = new App({ name: 'gemini-handoff', version: '0.1.0' }, {});
+const app = new App({ name: 'gemini-handoff', version: '0.2.0' }, {});
 
 app.ontoolinput = ({ arguments: args }) => {
   if (args && typeof args === 'object') {
-    const draft = args as PanelPayload['draft'];
-    applyPayload({ draft });
+    const input = args as PanelPayload['draft'] & { suggestedTasks?: SuggestedTask[] };
+    applyPayload({ draft: input, suggestedTasks: input.suggestedTasks });
   }
 };
 
@@ -266,7 +351,7 @@ async function persistPrefs() {
       },
     });
   } catch {
-    // Non-fatal; state will also persist on send.
+    // Non-fatal
   }
 }
 
@@ -274,7 +359,7 @@ async function triggerSend(forceAutoSend?: boolean) {
   if (isSending) return;
   const taskPrompt = el.taskPrompt.value.trim();
   if (!taskPrompt) {
-    showBanner('warn', '请先填写要交给 Gemini 客户端的任务内容');
+    showBanner('warn', '请点击上方推荐卡片或输入任务内容');
     el.taskPrompt.focus();
     return;
   }
@@ -282,8 +367,7 @@ async function triggerSend(forceAutoSend?: boolean) {
   isSending = true;
   el.sendBtn.disabled = true;
   el.clipBtn.disabled = true;
-  const originalLabel = el.sendBtn.textContent;
-  el.sendBtn.textContent = '正在写入并发送到 Gemini 客户端…';
+  el.sendBtn.textContent = '发送中…';
 
   try {
     const changedFiles = el.changedFiles.value
@@ -309,16 +393,12 @@ async function triggerSend(forceAutoSend?: boolean) {
 
     applyPayload(res.structuredContent as PanelPayload | undefined);
   } catch (err) {
-    showBanner(
-      'danger',
-      '发送失败，请检查工作目录路径或插件服务状态',
-      err instanceof Error ? err.message : String(err),
-    );
+    showBanner('danger', '发送失败', err instanceof Error ? err.message : String(err));
   } finally {
     isSending = false;
     el.sendBtn.disabled = false;
     el.clipBtn.disabled = false;
-    el.sendBtn.textContent = originalLabel || '✦ 一键发送到 Gemini 客户端';
+    el.sendBtn.textContent = '✦ 发送到 Gemini';
   }
 }
 
@@ -335,6 +415,13 @@ el.autoSend.addEventListener('change', persistPrefs);
 el.newChat.addEventListener('change', persistPrefs);
 el.workspace.addEventListener('blur', persistPrefs);
 
+el.taskPrompt.addEventListener('keydown', (e) => {
+  if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+    e.preventDefault();
+    void triggerSend();
+  }
+});
+
 window.addEventListener('focus', () => {
   void app
     .callServerTool({ name: 'get_handoff_state', arguments: {} })
@@ -345,12 +432,7 @@ window.addEventListener('focus', () => {
     .catch(() => {});
 });
 
-el.taskPrompt.addEventListener('keydown', (e) => {
-  if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
-    e.preventDefault();
-    triggerSend();
-  }
-});
+renderSuggestions();
 
 async function boot() {
   await app.connect();
@@ -365,10 +447,10 @@ async function boot() {
     });
     applyPayload(res.structuredContent as PanelPayload | undefined);
   } catch {
-    // Panel still usable even if initial state fetch fails.
+    // Panel remains usable
   }
 }
 
 boot().catch((err) => {
-  showBanner('danger', '连接 Antigravity 插件宿主失败', String(err));
+  showBanner('danger', '连接宿主失败', String(err));
 });

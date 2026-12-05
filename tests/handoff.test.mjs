@@ -114,7 +114,8 @@ test('MCP server exposes UI resource, entrypoints, and dry-run handoff tool', as
   assert.ok(byId.get(3).result, `resources/read failed: ${JSON.stringify(byId.get(3))}`);
   const uiContent = byId.get(3).result.contents[0];
   assert.equal(uiContent.mimeType, 'text/html;profile=mcp-app');
-  assert.ok(uiContent.text.includes('一键发送到 Gemini 客户端'));
+  assert.ok(uiContent.text.includes('✦ 发送到 Gemini'));
+  assert.ok(uiContent.text.includes('推荐交接'));
 
   // 4. Tools + Antigravity UI entrypoints
   const tools = byId.get(4).result.tools;
@@ -183,6 +184,50 @@ test('inlineContext embeds full handoff context for Windows / non-mounted mode',
   assert.ok(sendRes.promptSent.includes('【已完成进度】'));
   assert.ok(sendRes.promptSent.includes('src/windows.ts'));
   assert.ok(sendRes.promptSent.includes('【注意事项】不要改接口签名'));
+
+  fs.rmSync(tmpRoot, { recursive: true, force: true });
+});
+
+test('open_handoff_panel persists and returns suggestedTasks cards', async () => {
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'gemini-handoff-suggest-'));
+  const dataDir = path.join(tmpRoot, 'plugin-data');
+
+  const responses = await runMcpSession(
+    [
+      {
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'initialize',
+        params: {
+          protocolVersion: '2025-03-26',
+          capabilities: {},
+          clientInfo: { name: 'test-client', version: '1.0.0' },
+        },
+      },
+      {
+        jsonrpc: '2.0',
+        id: 2,
+        method: 'tools/call',
+        params: {
+          name: 'open_handoff_panel',
+          arguments: {
+            workspacePath: tmpRoot,
+            suggestedTasks: [
+              { title: '补齐 README 文档', tag: '文档', taskPrompt: '更新 README.md' },
+              { title: '补充边界测试', tag: '测试', taskPrompt: '添加单元测试' },
+            ],
+          },
+        },
+      },
+    ],
+    dataDir,
+  );
+
+  const byId = new Map(responses.map((r) => [r.id, r]));
+  const res = byId.get(2).result.structuredContent;
+  assert.equal(res.suggestedTasks.length, 2);
+  assert.equal(res.suggestedTasks[0].title, '补齐 README 文档');
+  assert.equal(res.suggestedTasks[1].tag, '测试');
 
   fs.rmSync(tmpRoot, { recursive: true, force: true });
 });

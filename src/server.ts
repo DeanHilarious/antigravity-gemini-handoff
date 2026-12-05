@@ -7,7 +7,7 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { z } from 'zod';
 import { buildGeminiPrompt, writeHandoffFile } from './handoff.js';
 import { checkEnvironment, deliverToGeminiApp, openAccessibilitySettings } from './platform.js';
-import { appendHistory, loadState, updatePrefs } from './state.js';
+import { appendHistory, loadState, saveSuggestedTasks, updatePrefs, type SuggestedTask } from './state.js';
 
 const APP_URI = 'ui://gemini-handoff/app.html';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -88,6 +88,18 @@ server.registerTool(
       completedSummary: z.string().optional().describe('Summary of work already done in Antigravity'),
       changedFiles: z.array(z.string()).optional().describe('Modified file paths for HANDOFF.md'),
       notes: z.string().optional().describe('Extra constraints or notes for Gemini'),
+      suggestedTasks: z
+        .array(
+          z.object({
+            id: z.string().optional(),
+            title: z.string().min(1).describe('Short card title, e.g. 补齐 README 文档'),
+            tag: z.string().optional().describe('Short category badge, e.g. 文档 / 测试 / 文案'),
+            taskPrompt: z.string().min(1).describe('Complete ready-to-send prompt for Gemini'),
+          }),
+        )
+        .max(6)
+        .optional()
+        .describe('2-4 recommended follow-up tasks that the user can dispatch with one click'),
     },
     _meta: {
       ui: {
@@ -102,10 +114,22 @@ server.registerTool(
     },
   },
   async (args) => {
-    const state = loadState(dataDir);
+    let state = loadState(dataDir);
     const env = checkEnvironment();
+    const workspacePath = args.workspacePath || state.prefs.workspacePath || process.cwd();
+
+    if (args.suggestedTasks?.length) {
+      const normalized: SuggestedTask[] = args.suggestedTasks.map((t, i) => ({
+        id: t.id || `task-${Date.now()}-${i}`,
+        title: t.title.trim(),
+        tag: t.tag?.trim() || '推荐',
+        taskPrompt: t.taskPrompt.trim(),
+      }));
+      state = saveSuggestedTasks(dataDir, normalized, workspacePath);
+    }
+
     const draft = {
-      workspacePath: args.workspacePath || state.prefs.workspacePath || process.cwd(),
+      workspacePath,
       taskTitle: args.taskTitle || '',
       taskPrompt: args.taskPrompt || '',
       completedSummary: args.completedSummary || '',
@@ -117,13 +141,16 @@ server.registerTool(
       content: [
         {
           type: 'text',
-          text: draft.taskPrompt
-            ? `已打开「Gemini 客户端接力」面板并预填任务（目录：${draft.workspacePath}）。点击按钮即可一键全自动粘贴并发送到 Gemini 客户端。`
-            : `已打开「Gemini 客户端接力」面板（当前目录：${draft.workspacePath}）。`,
+          text: args.suggestedTasks?.length
+            ? `已生成 ${args.suggestedTasks.length} 个推荐交接任务，点击卡片即可一键发送到 Gemini 客户端。`
+            : draft.taskPrompt
+            ? `已打开「Gemini 接力」面板并预填任务。`
+            : `已打开「Gemini 接力」面板。`,
         },
       ],
       structuredContent: {
         draft,
+        suggestedTasks: state.suggestedTasks,
         prefs: state.prefs,
         history: state.history,
         env,
@@ -250,6 +277,7 @@ server.registerTool(
       content: [{ type: 'text', text: 'ok' }],
       structuredContent: {
         prefs: state.prefs,
+        suggestedTasks: state.suggestedTasks,
         history: state.history,
         env,
       },
