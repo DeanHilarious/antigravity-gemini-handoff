@@ -5,7 +5,12 @@ import { fileURLToPath } from 'node:url';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
-import { buildGeminiPrompt, writeHandoffFile } from './handoff.js';
+import {
+  acknowledgeHandoffResult,
+  buildGeminiPrompt,
+  readHandoffResult,
+  writeHandoffFile,
+} from './handoff.js';
 import { checkEnvironment, deliverToGeminiApp, openAccessibilitySettings } from './platform.js';
 import { appendHistory, loadState, saveSuggestedTasks, updatePrefs, type SuggestedTask } from './state.js';
 
@@ -41,7 +46,7 @@ const dataDir = parseDataDir();
 const server = new McpServer(
   {
     name: 'gemini-handoff',
-    version: '0.1.0',
+    version: '0.3.0',
   },
   {
     capabilities: {
@@ -154,6 +159,7 @@ server.registerTool(
         prefs: state.prefs,
         history: state.history,
         env,
+        resultStatus: readHandoffResult(workspacePath),
       },
     };
   },
@@ -273,6 +279,7 @@ server.registerTool(
   async () => {
     const state = loadState(dataDir);
     const env = checkEnvironment();
+    const workspacePath = state.prefs.workspacePath || process.cwd();
     return {
       content: [{ type: 'text', text: 'ok' }],
       structuredContent: {
@@ -280,6 +287,7 @@ server.registerTool(
         suggestedTasks: state.suggestedTasks,
         history: state.history,
         env,
+        resultStatus: readHandoffResult(workspacePath),
       },
     };
   },
@@ -310,6 +318,63 @@ server.registerTool(
       content: [{ type: 'text', text: 'saved' }],
       structuredContent: {
         prefs: next.prefs,
+      },
+    };
+  },
+);
+
+server.registerTool(
+  'check_handoff_result',
+  {
+    title: '检查 Gemini 客户端完工回传',
+    description:
+      'Check whether Gemini desktop app has written HANDOFF_RESULT.md (STATUS: DONE) and inspect modified files in the shared workspace.',
+    inputSchema: {
+      workspacePath: z.string().optional().describe('Local shared workspace directory path'),
+    },
+  },
+  async (args) => {
+    const state = loadState(dataDir);
+    const workspacePath = (args.workspacePath ?? state.prefs.workspacePath ?? process.cwd()).trim();
+    const resultStatus = readHandoffResult(workspacePath);
+    const text =
+      resultStatus.status === 'done'
+        ? `✓ Gemini 客户端已完成任务。\n摘要：${resultStatus.summary}\n修改文件：${resultStatus.changedFiles.join(', ') || '（未列出）'}`
+        : resultStatus.gitChangedFiles.length > 0
+        ? `尚未检测到 HANDOFF_RESULT.md，但工作区已有 ${resultStatus.gitChangedFiles.length} 个变更文件：${resultStatus.gitChangedFiles.join(', ')}`
+        : '尚未检测到 Gemini 客户端的完工回传文件（HANDOFF_RESULT.md）。';
+    return {
+      content: [{ type: 'text', text }],
+      structuredContent: {
+        resultStatus,
+      },
+    };
+  },
+);
+
+server.registerTool(
+  'ack_handoff_result',
+  {
+    title: 'Acknowledge Gemini handoff result',
+    description: 'Clear HANDOFF_RESULT.md after Antigravity or the user has reviewed it.',
+    inputSchema: {
+      workspacePath: z.string().optional(),
+    },
+    _meta: {
+      ui: {
+        visibility: ['app'],
+      },
+    },
+  },
+  async (args) => {
+    const state = loadState(dataDir);
+    const workspacePath = (args.workspacePath ?? state.prefs.workspacePath ?? '').trim();
+    const cleared = acknowledgeHandoffResult(workspacePath);
+    return {
+      content: [{ type: 'text', text: cleared ? 'cleared' : 'noop' }],
+      structuredContent: {
+        cleared,
+        resultStatus: readHandoffResult(workspacePath),
       },
     };
   },

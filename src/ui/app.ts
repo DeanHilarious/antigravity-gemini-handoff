@@ -38,6 +38,15 @@ interface EnvironmentStatus {
   accessibilityGranted: boolean | null;
 }
 
+interface HandoffResultStatus {
+  status: 'idle' | 'done' | 'changes_detected';
+  resultPath: string | null;
+  updatedAt: string | null;
+  summary: string;
+  changedFiles: string[];
+  gitChangedFiles: string[];
+}
+
 interface PanelPayload {
   draft?: {
     workspacePath?: string;
@@ -51,6 +60,7 @@ interface PanelPayload {
   prefs?: HandoffPrefs;
   history?: HandoffHistoryItem[];
   env?: EnvironmentStatus;
+  resultStatus?: HandoffResultStatus;
   delivery?: {
     delivered: boolean;
     message: string;
@@ -99,6 +109,12 @@ const el = {
   sendBtn: document.getElementById('btn-send') as HTMLButtonElement,
   clipBtn: document.getElementById('btn-clip') as HTMLButtonElement,
   banner: document.getElementById('status-banner') as HTMLDivElement,
+  resultCard: document.getElementById('result-card') as HTMLDivElement,
+  resultTitle: document.getElementById('result-title') as HTMLSpanElement,
+  resultSummary: document.getElementById('result-summary') as HTMLDivElement,
+  resultFiles: document.getElementById('result-files') as HTMLDivElement,
+  refreshResultBtn: document.getElementById('btn-refresh-result') as HTMLButtonElement,
+  ackResultBtn: document.getElementById('btn-ack-result') as HTMLButtonElement,
   historyList: document.getElementById('history-list') as HTMLDivElement,
 };
 
@@ -278,9 +294,30 @@ function renderHistory(history: HandoffHistoryItem[] = []) {
   }
 }
 
+function renderResultStatus(res?: HandoffResultStatus) {
+  if (!res || res.status !== 'done') {
+    el.resultCard.hidden = true;
+    return;
+  }
+  const files = res.changedFiles.length ? res.changedFiles : res.gitChangedFiles;
+  el.resultTitle.textContent = files.length
+    ? `✓ Gemini 已完工 · 改动了 ${files.length} 个文件`
+    : '✓ Gemini 已完工';
+  el.resultSummary.textContent = res.summary || '已完成交接任务，可直接切回 Antigravity 继续。';
+  el.resultFiles.innerHTML = '';
+  for (const file of files.slice(0, 6)) {
+    const pill = document.createElement('span');
+    pill.className = 'result-file-pill';
+    pill.textContent = file;
+    el.resultFiles.appendChild(pill);
+  }
+  el.resultCard.hidden = false;
+}
+
 function applyPayload(data?: PanelPayload) {
   if (!data) return;
   if (data.env) renderEnv(data.env);
+  if (data.resultStatus !== undefined) renderResultStatus(data.resultStatus);
   if (data.prefs) {
     if (!el.workspace.value && data.prefs.workspacePath) {
       el.workspace.value = data.prefs.workspacePath;
@@ -320,7 +357,7 @@ function applyPayload(data?: PanelPayload) {
   }
 }
 
-const app = new App({ name: 'gemini-handoff', version: '0.2.0' }, {});
+const app = new App({ name: 'gemini-handoff', version: '0.3.0' }, {});
 
 app.ontoolinput = ({ arguments: args }) => {
   if (args && typeof args === 'object') {
@@ -404,6 +441,24 @@ async function triggerSend(forceAutoSend?: boolean) {
 
 el.sendBtn.addEventListener('click', () => triggerSend());
 el.clipBtn.addEventListener('click', () => triggerSend(false));
+el.refreshResultBtn.addEventListener('click', () => {
+  void app
+    .callServerTool({
+      name: 'check_handoff_result',
+      arguments: { workspacePath: el.workspace.value.trim() || undefined },
+    })
+    .then((res) => applyPayload(res.structuredContent as PanelPayload | undefined))
+    .catch(() => {});
+});
+el.ackResultBtn.addEventListener('click', () => {
+  void app
+    .callServerTool({
+      name: 'ack_handoff_result',
+      arguments: { workspacePath: el.workspace.value.trim() || undefined },
+    })
+    .then((res) => applyPayload(res.structuredContent as PanelPayload | undefined))
+    .catch(() => {});
+});
 el.accessBadge.addEventListener('click', () => {
   if (accessibilityGranted !== true) {
     void openAccessibilityPane();
@@ -428,6 +483,7 @@ window.addEventListener('focus', () => {
     .then((res) => {
       const sc = res.structuredContent as PanelPayload | undefined;
       if (sc?.env) renderEnv(sc.env);
+      if (sc?.resultStatus !== undefined) renderResultStatus(sc.resultStatus);
     })
     .catch(() => {});
 });

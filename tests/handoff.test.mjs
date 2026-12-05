@@ -231,3 +231,88 @@ test('open_handoff_panel persists and returns suggestedTasks cards', async () =>
 
   fs.rmSync(tmpRoot, { recursive: true, force: true });
 });
+
+test('two-way closed loop: prompt includes HANDOFF_RESULT.md contract and check/ack detects completion', async () => {
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'gemini-handoff-loop-'));
+  const workspaceDir = path.join(tmpRoot, 'proj');
+  const dataDir = path.join(tmpRoot, 'plugin-data');
+  fs.mkdirSync(workspaceDir, { recursive: true });
+
+  fs.writeFileSync(
+    path.join(workspaceDir, 'HANDOFF_RESULT.md'),
+    [
+      'STATUS: DONE',
+      '## 完成摘要',
+      '已补齐 README.md 安装步骤并新增 2 个单元测试。',
+      '## 修改文件',
+      '- `README.md`',
+      '- `tests/handoff.test.mjs`',
+      '## 验证结果',
+      'npm test 全部通过',
+    ].join('\n'),
+    'utf8',
+  );
+
+  const responses = await runMcpSession(
+    [
+      {
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'initialize',
+        params: {
+          protocolVersion: '2025-03-26',
+          capabilities: {},
+          clientInfo: { name: 'test-client', version: '1.0.0' },
+        },
+      },
+      {
+        jsonrpc: '2.0',
+        id: 2,
+        method: 'tools/call',
+        params: {
+          name: 'send_to_gemini_app',
+          arguments: {
+            workspacePath: workspaceDir,
+            taskPrompt: '补齐文档',
+            dryRun: true,
+          },
+        },
+      },
+      {
+        jsonrpc: '2.0',
+        id: 3,
+        method: 'tools/call',
+        params: {
+          name: 'check_handoff_result',
+          arguments: { workspacePath: workspaceDir },
+        },
+      },
+      {
+        jsonrpc: '2.0',
+        id: 4,
+        method: 'tools/call',
+        params: {
+          name: 'ack_handoff_result',
+          arguments: { workspacePath: workspaceDir },
+        },
+      },
+    ],
+    dataDir,
+  );
+
+  const byId = new Map(responses.map((r) => [r.id, r]));
+  const sendRes = byId.get(2).result.structuredContent;
+  assert.ok(sendRes.promptSent.includes('HANDOFF_RESULT.md'));
+  assert.ok(sendRes.promptSent.includes('STATUS: DONE'));
+
+  const checkRes = byId.get(3).result.structuredContent.resultStatus;
+  assert.equal(checkRes.status, 'done');
+  assert.ok(checkRes.summary.includes('已补齐 README.md'));
+  assert.deepEqual(checkRes.changedFiles, ['README.md', 'tests/handoff.test.mjs']);
+
+  const ackRes = byId.get(4).result.structuredContent;
+  assert.equal(ackRes.cleared, true);
+  assert.equal(ackRes.resultStatus.status, 'idle');
+
+  fs.rmSync(tmpRoot, { recursive: true, force: true });
+});

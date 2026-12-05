@@ -105,6 +105,60 @@ body {
   cursor: default;
 }
 
+.result-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(52, 211, 153, 0.42);
+  background: rgba(16, 185, 129, 0.11);
+}
+
+.result-card[hidden] {
+  display: none;
+}
+
+.result-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.result-title {
+  font-size: 12px;
+  font-weight: 700;
+  color: #34d399;
+}
+
+.result-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.result-summary {
+  font-size: 12px;
+  color: var(--color-text-primary, #f1f5f9);
+  line-height: 1.45;
+}
+
+.result-files {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.result-file-pill {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 11px;
+  padding: 1px 7px;
+  border-radius: 6px;
+  background: rgba(15, 23, 42, 0.65);
+  border: 1px solid rgba(52, 211, 153, 0.28);
+  color: #a7f3d0;
+}
+
 .section {
   display: flex;
   flex-direction: column;

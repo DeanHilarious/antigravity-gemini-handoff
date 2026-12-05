@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -10,6 +11,26 @@ export interface HandoffPayload {
   changedFiles?: string[];
   notes?: string;
 }
+
+export interface HandoffResultStatus {
+  status: 'idle' | 'done' | 'changes_detected';
+  resultPath: string | null;
+  updatedAt: string | null;
+  summary: string;
+  changedFiles: string[];
+  gitChangedFiles: string[];
+}
+
+export const COMPLETION_REPORT_HINT = [
+  '【完工回传约定】完成后，请在工作目录根目录写入 `HANDOFF_RESULT.md`（供 Antigravity 自动读取衔接），格式如下：',
+  'STATUS: DONE',
+  '## 完成摘要',
+  '<用 1-3 句话概括你完成了什么>',
+  '## 修改文件',
+  '- <修改或新增的文件相对路径>',
+  '## 验证结果',
+  '<测试/构建/检查结果>',
+].join('\n');
 
 export function expandHome(inputPath: string): string {
   const trimmed = inputPath.trim();
@@ -57,6 +78,9 @@ export function formatHandoffMarkdown(payload: HandoffPayload, timestamp = new D
     lines.push('', '## 注意事项与约束');
     lines.push(payload.notes.trim());
   }
+
+  lines.push('', '## 完工回传约定（写回 `HANDOFF_RESULT.md`）');
+  lines.push('完成后请在同一目录写入 `HANDOFF_RESULT.md`（首行 `STATUS: DONE`，附上完成摘要与修改文件列表），Antigravity 会自动读取并继续后续工作。');
 
   lines.push('');
   return lines.join('\n');
@@ -110,6 +134,9 @@ export function buildGeminiPrompt(
     if (payload.notes?.trim()) {
       sections.push(`【注意事项】${payload.notes.trim()}`);
     }
+    if (dir) {
+      sections.push(COMPLETION_REPORT_HINT);
+    }
     return sections.join('\n\n');
   }
 
@@ -119,11 +146,108 @@ export function buildGeminiPrompt(
     const readHint = hasGeminiMd
       ? `请先阅读项目目录 ${dir} 下的 GEMINI.md 和 HANDOFF.md，接着完成以下任务：`
       : `请先阅读项目目录 ${dir} 下的 HANDOFF.md，接着完成以下任务：`;
-    return `${readHint}\n\n${task}`;
+    return `${readHint}\n\n${task}\n\n${COMPLETION_REPORT_HINT}`;
   }
   if (payload.workspacePath?.trim()) {
     const dir = expandHome(payload.workspacePath);
-    return `请在工作目录 ${dir} 中完成以下任务：\n\n${task}`;
+    return `请在工作目录 ${dir} 中完成以下任务：\n\n${task}\n\n${COMPLETION_REPORT_HINT}`;
   }
   return task;
+}
+
+function getGitChangedFiles(dir: string): string[] {
+  try {
+    const out = execFileSync('git', ['status', '--short'], {
+      cwd: dir,
+      encoding: 'utf8',
+      timeout: 2000,
+      stdio: ['ignore', 'pipe', 'ignore'],
+    });
+    return out
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter(Boolean)
+      .map((line) => line.replace(/^[A-Z?]{1,2}\s+/, '').trim())
+      .filter((f) => f && f !== 'HANDOFF.md' && f !== 'HANDOFF_RESULT.md');
+  } catch {
+    return [];
+  }
+}
+
+function extractSection(markdown: string, heading: string): string {
+  const re = new RegExp(`^##\\s+${heading}\\s*$([\\s\\S]*?)(?=^##\\s+|\\Z)`, 'm');
+  const match = markdown.match(re);
+  if (!match) return '';
+  return match[1].trim();
+}
+
+export function readHandoffResult(workspacePath?: string): HandoffResultStatus {
+  const empty: HandoffResultStatus = {
+    status: 'idle',
+    resultPath: null,
+    updatedAt: null,
+    summary: '',
+    changedFiles: [],
+    gitChangedFiles: [],
+  };
+  if (!workspacePath?.trim()) return empty;
+  const resolvedDir = expandHome(workspacePath);
+  if (!fs.existsSync(resolvedDir) || !fs.statSync(resolvedDir).isDirectory()) {
+    return empty;
+  }
+
+  const gitChangedFiles = getGitChangedFiles(resolvedDir);
+  const resultPath = path.join(resolvedDir, 'HANDOFF_RESULT.md');
+  if (fs.existsSync(resultPath)) {
+    try {
+      const raw = fs.readFileSync(resultPath, 'utf8');
+      const stat = fs.statSync(resultPath);
+      const isDone = /^STATUS:\s*DONE\b/im.test(raw) || raw.trim().length > 0;
+      const summaryBlock = extractSection(raw, '完成摘要');
+      const summary =
+        summaryBlock
+          .split(/\r?\n/)
+          .map((l) => l.replace(/^[-*]\s*/, '').trim())
+          .filter(Boolean)
+          .join(' ') ||
+        raw
+          .split(/\r?\n/)
+          .map((l) => l.trim())
+          .find((l) => l && !l.startsWith('#') && !/^STATUS:/i.test(l)) ||
+        'Gemini 客户端已写入完工回报。';
+
+      const filesBlock = extractSection(raw, '修改文件');
+      const changedFiles = filesBlock
+        .split(/\r?\n/)
+        .map((l) => l.replace(/^[-*]\s*/, '').replace(/`/g, '').trim())
+        .filter(Boolean);
+
+      return {
+        status: isDone ? 'done' : 'idle',
+        resultPath,
+        updatedAt: stat.mtime.toISOString(),
+        summary,
+        changedFiles: changedFiles.length > 0 ? changedFiles : gitChangedFiles,
+        gitChangedFiles,
+      };
+    } catch {
+      return { ...empty, gitChangedFiles };
+    }
+  }
+
+  return {
+    ...empty,
+    gitChangedFiles,
+  };
+}
+
+export function acknowledgeHandoffResult(workspacePath?: string): boolean {
+  if (!workspacePath?.trim()) return false;
+  const resolvedDir = expandHome(workspacePath);
+  const resultPath = path.join(resolvedDir, 'HANDOFF_RESULT.md');
+  if (fs.existsSync(resultPath)) {
+    fs.unlinkSync(resultPath);
+    return true;
+  }
+  return false;
 }

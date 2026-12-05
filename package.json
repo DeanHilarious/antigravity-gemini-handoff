@@ -1,6 +1,6 @@
 {
   "name": "antigravity-gemini-handoff",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
   "description": "Antigravity custom plugin (MCP App) to smartly suggest follow-up tasks and auto-paste/send them to the Gemini desktop app (macOS & Windows)",

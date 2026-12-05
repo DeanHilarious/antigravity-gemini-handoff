@@ -1,5 +1,6 @@
 node_modules/
 dist/
 HANDOFF.md
+HANDOFF_RESULT.md
 .DS_Store
 *.log

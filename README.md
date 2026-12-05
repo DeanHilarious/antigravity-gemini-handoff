@@ -16,9 +16,9 @@
 
 ## 实机预览
 
-| 1. 阶段性末尾自动弹出推荐卡片 | 2. 点击「一键发送」，自动写入并回车执行 | 3. 极简设计：低频选项全部收进折叠区 |
+| 1. 阶段性末尾自动弹出推荐卡片 | 2. 点击「一键发送」，自动写入并回车执行 | 3. 完工自动回传：亮绿灯显示改动文件 |
 | :---: | :---: | :---: |
-| <img src="./docs/images/shot_cards.png" width="290" alt="智能推荐卡片" /> | <img src="./docs/images/shot_sent.png" width="290" alt="一键发送成功" /> | <img src="./docs/images/shot_settings.png" width="290" alt="折叠设置区" /> |
+| <img src="./docs/images/shot_cards.png" width="290" alt="智能推荐卡片" /> | <img src="./docs/images/shot_sent.png" width="290" alt="一键发送成功" /> | <img src="./docs/images/shot_done.png" width="290" alt="双向完工回传" /> |
 
 ---
 
@@ -28,6 +28,8 @@
   - 插件内置常驻规则（`rules/AGENTS.md`）。每当 Antigravity 完成一个阶段性开发、写作或重构任务后，会自动识别 2～3 个独立且适合外包给 Gemini 的轻量任务（如补全 README、写单元测试、生成发布文案），并直接弹出可点击的推荐卡片。
 - **真正的一键自动投递（不切窗、不手动粘贴）**
   - 点击卡片上的蓝色 **`一键发送 ↗`** 后，插件会自动把当前进度与涉及文件写入工作目录的 `HANDOFF.md`，自动唤起 Gemini 客户端窗口、粘贴任务并按下回车直接开工。
+- **双向完工回传闭环（干完自动知道改了啥）**
+  - 派单时自动附带 `HANDOFF_RESULT.md` 完工回写约定；Gemini 干完活后自动把完成摘要与修改文件列表写回项目目录。切回 Antigravity 时，面板自动亮绿灯显示 **「✓ Gemini 已完工 · 改动了 N 个文件」**，Antigravity 也会通过 `check_handoff_result` 自动承接上下文继续干活。
 - **极简无干扰界面**
   - 首屏只保留推荐任务卡片与核心输入框，工作目录、内联上下文开关与历史记录全部收进底部折叠区；点击历史记录可一键重发。
 - **macOS & Windows 双平台原生支持**
