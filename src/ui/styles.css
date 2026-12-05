@@ -102,6 +102,35 @@ body {
   color: var(--color-text-danger, #f87171);
 }
 
+.badge-btn {
+  cursor: pointer;
+  line-height: 1.4;
+}
+
+.badge-btn.warn:hover {
+  filter: brightness(1.12);
+  border-color: var(--color-text-warning, #fbbf24);
+}
+
+.badge-btn.ok {
+  cursor: default;
+}
+
+.banner-action {
+  align-self: flex-start;
+  margin-top: 4px;
+  padding: 4px 10px;
+  font-size: 11.5px;
+  border-radius: 7px;
+  border: 1px solid var(--color-border-warning, rgba(251, 191, 36, 0.55));
+  background: rgba(245, 158, 11, 0.18);
+  color: var(--color-text-warning, #fbbf24);
+}
+
+.banner-action:hover {
+  filter: brightness(1.12);
+}
+
 .card {
   background: var(--color-background-secondary, rgba(15, 23, 42, 0.72));
   border: 1px solid var(--color-border-primary, rgba(148, 163, 184, 0.2));

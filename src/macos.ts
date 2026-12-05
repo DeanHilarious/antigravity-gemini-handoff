@@ -65,6 +65,27 @@ export function checkEnvironment(): EnvironmentStatus {
   };
 }
 
+export function openAccessibilitySettings(): { opened: boolean; message: string } {
+  if (process.platform !== 'darwin') {
+    return {
+      opened: false,
+      message: '当前系统不是 macOS，无需开启 macOS 辅助功能权限。',
+    };
+  }
+  const url = 'x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility';
+  const res = spawnSync('open', [url], { encoding: 'utf8', timeout: 5000 });
+  if (res.status === 0) {
+    return {
+      opened: true,
+      message: '已打开「系统设置 → 隐私与安全性 → 辅助功能」，勾选 Antigravity 后回到本面板即可生效。',
+    };
+  }
+  return {
+    opened: false,
+    message: '无法自动打开系统设置，请手动前往「系统设置 → 隐私与安全性 → 辅助功能」勾选 Antigravity。',
+  };
+}
+
 export function copyToClipboard(text: string): void {
   const res = spawnSync('pbcopy', [], {
     input: text,

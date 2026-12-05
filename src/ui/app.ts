@@ -52,7 +52,7 @@ interface PanelPayload {
 
 const el = {
   geminiBadge: document.getElementById('badge-gemini') as HTMLSpanElement,
-  accessBadge: document.getElementById('badge-access') as HTMLSpanElement,
+  accessBadge: document.getElementById('badge-access') as HTMLButtonElement,
   workspace: document.getElementById('workspace-input') as HTMLInputElement,
   taskTitle: document.getElementById('title-input') as HTMLInputElement,
   taskPrompt: document.getElementById('prompt-input') as HTMLTextAreaElement,
@@ -69,8 +69,31 @@ const el = {
 };
 
 let isSending = false;
+let accessibilityGranted: boolean | null = null;
 
-function showBanner(kind: 'ok' | 'warn' | 'danger', title: string, detail?: string) {
+async function openAccessibilityPane() {
+  try {
+    const res = await app.callServerTool({
+      name: 'open_accessibility_settings',
+      arguments: {},
+    });
+    const sc = res.structuredContent as { opened?: boolean; message?: string; env?: EnvironmentStatus } | undefined;
+    if (sc?.env) renderEnv(sc.env);
+    showBanner(
+      sc?.opened ? 'warn' : 'danger',
+      sc?.message || '请前往「系统设置 → 隐私与安全性 → 辅助功能」勾选 Antigravity',
+    );
+  } catch (err) {
+    showBanner('danger', '打开系统设置失败', err instanceof Error ? err.message : String(err));
+  }
+}
+
+function showBanner(
+  kind: 'ok' | 'warn' | 'danger',
+  title: string,
+  detail?: string,
+  showAccessibilityButton = false,
+) {
   el.banner.className = `status-banner show ${kind}`;
   el.banner.innerHTML = '';
   const strong = document.createElement('strong');
@@ -82,10 +105,21 @@ function showBanner(kind: 'ok' | 'warn' | 'danger', title: string, detail?: stri
     span.textContent = detail;
     el.banner.appendChild(span);
   }
+  if (showAccessibilityButton) {
+    const action = document.createElement('button');
+    action.type = 'button';
+    action.className = 'banner-action';
+    action.textContent = '打开系统设置 → 辅助功能 ↗';
+    action.addEventListener('click', () => {
+      void openAccessibilityPane();
+    });
+    el.banner.appendChild(action);
+  }
 }
 
 function renderEnv(env?: EnvironmentStatus) {
   if (!env) return;
+  accessibilityGranted = env.accessibilityGranted;
   if (env.geminiAppInstalled) {
     el.geminiBadge.className = 'badge ok';
     el.geminiBadge.textContent = '✓ Gemini 客户端已就绪';
@@ -95,14 +129,17 @@ function renderEnv(env?: EnvironmentStatus) {
   }
 
   if (env.accessibilityGranted === true) {
-    el.accessBadge.className = 'badge ok';
+    el.accessBadge.className = 'badge badge-btn ok';
     el.accessBadge.textContent = '✓ 全自动按键已授权';
+    el.accessBadge.title = '已开启辅助功能权限';
   } else if (env.accessibilityGranted === false) {
-    el.accessBadge.className = 'badge warn';
-    el.accessBadge.textContent = '⚠ 需开启辅助功能权限';
+    el.accessBadge.className = 'badge badge-btn warn';
+    el.accessBadge.textContent = '⚠ 需开启辅助功能权限 ↗';
+    el.accessBadge.title = '点击直接打开系统设置 → 隐私与安全性 → 辅助功能';
   } else {
-    el.accessBadge.className = 'badge';
+    el.accessBadge.className = 'badge badge-btn';
     el.accessBadge.textContent = 'macOS 自动化';
+    el.accessBadge.title = '';
   }
 }
 
@@ -179,6 +216,7 @@ function applyPayload(data?: PanelPayload) {
         : 'danger',
       data.delivery.message,
       data.handoffPath ? `HANDOFF: ${data.handoffPath}` : undefined,
+      Boolean(data.delivery.needsAccessibilityPermission),
     );
   }
 }
@@ -270,10 +308,25 @@ async function triggerSend(forceAutoSend?: boolean) {
 
 el.sendBtn.addEventListener('click', () => triggerSend());
 el.clipBtn.addEventListener('click', () => triggerSend(false));
+el.accessBadge.addEventListener('click', () => {
+  if (accessibilityGranted !== true) {
+    void openAccessibilityPane();
+  }
+});
 el.writeHandoff.addEventListener('change', persistPrefs);
 el.autoSend.addEventListener('change', persistPrefs);
 el.newChat.addEventListener('change', persistPrefs);
 el.workspace.addEventListener('blur', persistPrefs);
+
+window.addEventListener('focus', () => {
+  void app
+    .callServerTool({ name: 'get_handoff_state', arguments: {} })
+    .then((res) => {
+      const sc = res.structuredContent as PanelPayload | undefined;
+      if (sc?.env) renderEnv(sc.env);
+    })
+    .catch(() => {});
+});
 
 el.taskPrompt.addEventListener('keydown', (e) => {
   if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {

@@ -6,7 +6,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
 import { buildGeminiPrompt, writeHandoffFile } from './handoff.js';
-import { checkEnvironment, deliverToGeminiApp } from './macos.js';
+import { checkEnvironment, deliverToGeminiApp, openAccessibilitySettings } from './macos.js';
 import { appendHistory, loadState, updatePrefs } from './state.js';
 
 const APP_URI = 'ui://gemini-handoff/app.html';
@@ -278,6 +278,31 @@ server.registerTool(
       content: [{ type: 'text', text: 'saved' }],
       structuredContent: {
         prefs: next.prefs,
+      },
+    };
+  },
+);
+
+server.registerTool(
+  'open_accessibility_settings',
+  {
+    title: 'Open macOS Accessibility Settings',
+    description: 'Open macOS System Settings directly to Privacy & Security -> Accessibility.',
+    inputSchema: {},
+    _meta: {
+      ui: {
+        visibility: ['app'],
+      },
+    },
+  },
+  async () => {
+    const result = openAccessibilitySettings();
+    return {
+      content: [{ type: 'text', text: result.message }],
+      structuredContent: {
+        opened: result.opened,
+        message: result.message,
+        env: checkEnvironment(),
       },
     };
   },
