@@ -1,9 +1,9 @@
 {
   "name": "antigravity-gemini-handoff",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
-  "description": "Antigravity custom plugin (MCP App) to hand off tasks and auto-paste/send to the Gemini macOS desktop app",
+  "description": "Antigravity custom plugin (MCP App) to smartly suggest follow-up tasks and auto-paste/send them to the Gemini desktop app (macOS & Windows)",
   "scripts": {
     "build:ui": "node scripts/build-ui.mjs",
     "build:server": "esbuild src/server.ts --bundle --platform=node --format=esm --target=node22 --outfile=dist/server.mjs --packages=external",
