@@ -1,0 +1,304 @@
+import {
+  App,
+  applyDocumentTheme,
+  applyHostStyleVariables,
+} from '@modelcontextprotocol/ext-apps';
+
+interface HandoffPrefs {
+  workspacePath: string;
+  writeHandoff: boolean;
+  autoSend: boolean;
+  newChat: boolean;
+  pasteDelayMs: number;
+}
+
+interface HandoffHistoryItem {
+  id: string;
+  createdAt: string;
+  workspacePath: string;
+  taskTitle: string;
+  taskPrompt: string;
+  handoffPath?: string;
+  deliveryMode: string;
+  delivered: boolean;
+}
+
+interface EnvironmentStatus {
+  platform: string;
+  geminiAppInstalled: boolean;
+  geminiAppPath: string | null;
+  accessibilityGranted: boolean | null;
+}
+
+interface PanelPayload {
+  draft?: {
+    workspacePath?: string;
+    taskTitle?: string;
+    taskPrompt?: string;
+    completedSummary?: string;
+    changedFiles?: string[];
+    notes?: string;
+  };
+  prefs?: HandoffPrefs;
+  history?: HandoffHistoryItem[];
+  env?: EnvironmentStatus;
+  delivery?: {
+    delivered: boolean;
+    message: string;
+    needsAccessibilityPermission?: boolean;
+  };
+  handoffPath?: string | null;
+}
+
+const el = {
+  geminiBadge: document.getElementById('badge-gemini') as HTMLSpanElement,
+  accessBadge: document.getElementById('badge-access') as HTMLSpanElement,
+  workspace: document.getElementById('workspace-input') as HTMLInputElement,
+  taskTitle: document.getElementById('title-input') as HTMLInputElement,
+  taskPrompt: document.getElementById('prompt-input') as HTMLTextAreaElement,
+  completed: document.getElementById('completed-input') as HTMLTextAreaElement,
+  changedFiles: document.getElementById('files-input') as HTMLInputElement,
+  notes: document.getElementById('notes-input') as HTMLInputElement,
+  writeHandoff: document.getElementById('opt-handoff') as HTMLInputElement,
+  autoSend: document.getElementById('opt-autosend') as HTMLInputElement,
+  newChat: document.getElementById('opt-newchat') as HTMLInputElement,
+  sendBtn: document.getElementById('btn-send') as HTMLButtonElement,
+  clipBtn: document.getElementById('btn-clip') as HTMLButtonElement,
+  banner: document.getElementById('status-banner') as HTMLDivElement,
+  historyList: document.getElementById('history-list') as HTMLDivElement,
+};
+
+let isSending = false;
+
+function showBanner(kind: 'ok' | 'warn' | 'danger', title: string, detail?: string) {
+  el.banner.className = `status-banner show ${kind}`;
+  el.banner.innerHTML = '';
+  const strong = document.createElement('strong');
+  strong.textContent = title;
+  el.banner.appendChild(strong);
+  if (detail) {
+    const span = document.createElement('span');
+    span.className = 'mono';
+    span.textContent = detail;
+    el.banner.appendChild(span);
+  }
+}
+
+function renderEnv(env?: EnvironmentStatus) {
+  if (!env) return;
+  if (env.geminiAppInstalled) {
+    el.geminiBadge.className = 'badge ok';
+    el.geminiBadge.textContent = '✓ Gemini 客户端已就绪';
+  } else {
+    el.geminiBadge.className = 'badge danger';
+    el.geminiBadge.textContent = '✕ 未找到 Gemini.app';
+  }
+
+  if (env.accessibilityGranted === true) {
+    el.accessBadge.className = 'badge ok';
+    el.accessBadge.textContent = '✓ 全自动按键已授权';
+  } else if (env.accessibilityGranted === false) {
+    el.accessBadge.className = 'badge warn';
+    el.accessBadge.textContent = '⚠ 需开启辅助功能权限';
+  } else {
+    el.accessBadge.className = 'badge';
+    el.accessBadge.textContent = 'macOS 自动化';
+  }
+}
+
+function renderHistory(history: HandoffHistoryItem[] = []) {
+  el.historyList.innerHTML = '';
+  if (!history.length) {
+    const empty = document.createElement('div');
+    empty.className = 'empty-history';
+    empty.textContent = '暂无接力记录，发送第一条任务后会保存在这里';
+    el.historyList.appendChild(empty);
+    return;
+  }
+
+  for (const item of history.slice(0, 6)) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'history-item';
+
+    const titleSpan = document.createElement('span');
+    titleSpan.className = 'history-item-title';
+    titleSpan.textContent = item.taskTitle || item.taskPrompt;
+
+    const metaSpan = document.createElement('span');
+    metaSpan.className = 'history-item-meta';
+    const time = new Date(item.createdAt).toLocaleTimeString('zh-CN', {
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+    metaSpan.textContent = `${item.delivered ? '已发' : '待贴'} · ${time}`;
+
+    btn.appendChild(titleSpan);
+    btn.appendChild(metaSpan);
+    btn.addEventListener('click', () => {
+      if (item.workspacePath) el.workspace.value = item.workspacePath;
+      el.taskTitle.value = item.taskTitle || '';
+      el.taskPrompt.value = item.taskPrompt || '';
+      el.taskPrompt.focus();
+    });
+
+    el.historyList.appendChild(btn);
+  }
+}
+
+function applyPayload(data?: PanelPayload) {
+  if (!data) return;
+  if (data.env) renderEnv(data.env);
+  if (data.prefs) {
+    if (!el.workspace.value && data.prefs.workspacePath) {
+      el.workspace.value = data.prefs.workspacePath;
+    }
+    el.writeHandoff.checked = data.prefs.writeHandoff;
+    el.autoSend.checked = data.prefs.autoSend;
+    el.newChat.checked = data.prefs.newChat;
+  }
+  if (data.draft) {
+    if (data.draft.workspacePath) el.workspace.value = data.draft.workspacePath;
+    if (data.draft.taskTitle) el.taskTitle.value = data.draft.taskTitle;
+    if (data.draft.taskPrompt) el.taskPrompt.value = data.draft.taskPrompt;
+    if (data.draft.completedSummary) el.completed.value = data.draft.completedSummary;
+    if (data.draft.changedFiles?.length) {
+      el.changedFiles.value = data.draft.changedFiles.join(', ');
+    }
+    if (data.draft.notes) el.notes.value = data.draft.notes;
+  }
+  if (data.history) {
+    renderHistory(data.history);
+  }
+  if (data.delivery) {
+    showBanner(
+      data.delivery.delivered
+        ? 'ok'
+        : data.delivery.needsAccessibilityPermission
+        ? 'warn'
+        : 'danger',
+      data.delivery.message,
+      data.handoffPath ? `HANDOFF: ${data.handoffPath}` : undefined,
+    );
+  }
+}
+
+const app = new App({ name: 'gemini-handoff', version: '0.1.0' }, {});
+
+app.ontoolinput = ({ arguments: args }) => {
+  if (args && typeof args === 'object') {
+    const draft = args as PanelPayload['draft'];
+    applyPayload({ draft });
+  }
+};
+
+app.ontoolresult = (result) => {
+  applyPayload(result.structuredContent as PanelPayload | undefined);
+};
+
+app.onhostcontextchanged = (ctx) => {
+  if (ctx.theme) applyDocumentTheme(ctx.theme);
+  if (ctx.styles?.variables) applyHostStyleVariables(ctx.styles.variables);
+};
+
+async function persistPrefs() {
+  try {
+    await app.callServerTool({
+      name: 'save_handoff_prefs',
+      arguments: {
+        workspacePath: el.workspace.value.trim(),
+        writeHandoff: el.writeHandoff.checked,
+        autoSend: el.autoSend.checked,
+        newChat: el.newChat.checked,
+      },
+    });
+  } catch {
+    // Non-fatal; state will also persist on send.
+  }
+}
+
+async function triggerSend(forceAutoSend?: boolean) {
+  if (isSending) return;
+  const taskPrompt = el.taskPrompt.value.trim();
+  if (!taskPrompt) {
+    showBanner('warn', '请先填写要交给 Gemini 客户端的任务内容');
+    el.taskPrompt.focus();
+    return;
+  }
+
+  isSending = true;
+  el.sendBtn.disabled = true;
+  el.clipBtn.disabled = true;
+  const originalLabel = el.sendBtn.textContent;
+  el.sendBtn.textContent = '正在写入并发送到 Gemini 客户端…';
+
+  try {
+    const changedFiles = el.changedFiles.value
+      .split(/[,，\n]/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+
+    const res = await app.callServerTool({
+      name: 'send_to_gemini_app',
+      arguments: {
+        workspacePath: el.workspace.value.trim() || undefined,
+        taskTitle: el.taskTitle.value.trim() || undefined,
+        taskPrompt,
+        completedSummary: el.completed.value.trim() || undefined,
+        changedFiles: changedFiles.length ? changedFiles : undefined,
+        notes: el.notes.value.trim() || undefined,
+        writeHandoff: el.writeHandoff.checked,
+        autoSend: forceAutoSend ?? el.autoSend.checked,
+        newChat: el.newChat.checked,
+      },
+    });
+
+    applyPayload(res.structuredContent as PanelPayload | undefined);
+  } catch (err) {
+    showBanner(
+      'danger',
+      '发送失败，请检查工作目录路径或插件服务状态',
+      err instanceof Error ? err.message : String(err),
+    );
+  } finally {
+    isSending = false;
+    el.sendBtn.disabled = false;
+    el.clipBtn.disabled = false;
+    el.sendBtn.textContent = originalLabel || '✦ 一键发送到 Gemini 客户端';
+  }
+}
+
+el.sendBtn.addEventListener('click', () => triggerSend());
+el.clipBtn.addEventListener('click', () => triggerSend(false));
+el.writeHandoff.addEventListener('change', persistPrefs);
+el.autoSend.addEventListener('change', persistPrefs);
+el.newChat.addEventListener('change', persistPrefs);
+el.workspace.addEventListener('blur', persistPrefs);
+
+el.taskPrompt.addEventListener('keydown', (e) => {
+  if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+    e.preventDefault();
+    triggerSend();
+  }
+});
+
+async function boot() {
+  await app.connect();
+  const ctx = app.getHostContext();
+  if (ctx?.theme) applyDocumentTheme(ctx.theme);
+  if (ctx?.styles?.variables) applyHostStyleVariables(ctx.styles.variables);
+
+  try {
+    const res = await app.callServerTool({
+      name: 'get_handoff_state',
+      arguments: {},
+    });
+    applyPayload(res.structuredContent as PanelPayload | undefined);
+  } catch {
+    // Panel still usable even if initial state fetch fails.
+  }
+}
+
+boot().catch((err) => {
+  showBanner('danger', '连接 Antigravity 插件宿主失败', String(err));
+});

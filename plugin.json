@@ -1,0 +1,11 @@
+{
+  "name": "gemini-handoff",
+  "displayName": "Gemini 客户端接力",
+  "description": "One-click handoff from Antigravity to the Gemini macOS desktop app: write HANDOFF.md, activate Gemini.app, and auto-paste/send tasks.",
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "打开 Gemini 客户端接力面板，准备交接当前任务",
+    "把当前进度写入 HANDOFF.md 并一键发送到 Gemini 客户端",
+    "把接下来的文档整理和轻量修改任务全自动发给 Gemini 客户端"
+  ]
+}

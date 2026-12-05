@@ -1,0 +1,138 @@
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const root = path.resolve(__dirname, '..');
+
+function runMcpSession(requests, dataDir) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(
+      process.execPath,
+      [path.join(root, 'dist/server.mjs'), `--data-dir=${dataDir}`],
+      { stdio: ['pipe', 'pipe', 'pipe'] },
+    );
+
+    let stdout = '';
+    let stderr = '';
+    const responses = [];
+
+    child.stdout.on('data', (chunk) => {
+      stdout += chunk.toString('utf8');
+      const lines = stdout.split('\n');
+      stdout = lines.pop() || '';
+      for (const line of lines) {
+        if (!line.trim()) continue;
+        responses.push(JSON.parse(line));
+      }
+      if (responses.length >= requests.length) {
+        child.kill();
+      }
+    });
+
+    child.stderr.on('data', (chunk) => {
+      stderr += chunk.toString('utf8');
+    });
+
+    child.on('error', reject);
+    child.on('close', () => {
+      if (responses.length < requests.length) {
+        reject(new Error(`Expected ${requests.length} responses, got ${responses.length}. stderr: ${stderr}`));
+      } else {
+        resolve(responses);
+      }
+    });
+
+    for (const req of requests) {
+      child.stdin.write(`${JSON.stringify(req)}\n`);
+    }
+    child.stdin.end();
+  });
+}
+
+test('MCP server exposes UI resource, entrypoints, and dry-run handoff tool', async () => {
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'gemini-handoff-test-'));
+  const workspaceDir = path.join(tmpRoot, 'demo-project');
+  const dataDir = path.join(tmpRoot, 'plugin-data');
+  fs.mkdirSync(workspaceDir, { recursive: true });
+  fs.writeFileSync(path.join(workspaceDir, 'GEMINI.md'), '# Demo Project\n', 'utf8');
+
+  const responses = await runMcpSession(
+    [
+      {
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'initialize',
+        params: {
+          protocolVersion: '2025-03-26',
+          capabilities: {},
+          clientInfo: { name: 'test-client', version: '1.0.0' },
+        },
+      },
+      { jsonrpc: '2.0', id: 2, method: 'resources/list', params: {} },
+      {
+        jsonrpc: '2.0',
+        id: 3,
+        method: 'resources/read',
+        params: { uri: 'ui://gemini-handoff/app.html' },
+      },
+      { jsonrpc: '2.0', id: 4, method: 'tools/list', params: {} },
+      {
+        jsonrpc: '2.0',
+        id: 5,
+        method: 'tools/call',
+        params: {
+          name: 'send_to_gemini_app',
+          arguments: {
+            workspacePath: workspaceDir,
+            taskTitle: '整理 README 文档',
+            taskPrompt: '补充安装说明和快捷键提示',
+            completedSummary: '已完成核心 MCP Server 开发',
+            changedFiles: ['src/server.ts', 'src/macos.ts'],
+            dryRun: true,
+          },
+        },
+      },
+    ],
+    dataDir,
+  );
+
+  const byId = new Map(responses.map((r) => [r.id, r]));
+
+  // 1. Initialize
+  assert.equal(byId.get(1).result.serverInfo.name, 'gemini-handoff');
+
+  // 2. UI Resource listed
+  const resources = byId.get(2).result.resources;
+  assert.ok(resources.some((r) => r.uri === 'ui://gemini-handoff/app.html'));
+
+  // 3. UI Resource readable with MCP App MIME type
+  assert.ok(byId.get(3).result, `resources/read failed: ${JSON.stringify(byId.get(3))}`);
+  const uiContent = byId.get(3).result.contents[0];
+  assert.equal(uiContent.mimeType, 'text/html;profile=mcp-app');
+  assert.ok(uiContent.text.includes('一键发送到 Gemini 客户端'));
+
+  // 4. Tools + Antigravity UI entrypoints
+  const tools = byId.get(4).result.tools;
+  const panelTool = tools.find((t) => t.name === 'open_handoff_panel');
+  assert.ok(panelTool, 'open_handoff_panel should exist');
+  assert.equal(panelTool._meta?.ui?.resourceUri, 'ui://gemini-handoff/app.html');
+  assert.equal(panelTool._meta?.['com.google.antigravity/ui']?.entrypoints?.length, 2);
+
+  // 5. Dry-run handoff writes HANDOFF.md and includes GEMINI.md hint
+  assert.ok(byId.get(5).result, `tools/call failed: ${JSON.stringify(byId.get(5))}`);
+  const sendRes = byId.get(5).result.structuredContent;
+  assert.equal(sendRes.delivery.delivered, true);
+  assert.equal(sendRes.delivery.deliveryMode, 'dry_run');
+  assert.equal(sendRes.handoffPath, path.join(workspaceDir, 'HANDOFF.md'));
+  assert.ok(fs.existsSync(sendRes.handoffPath), 'HANDOFF.md should be created');
+  assert.ok(sendRes.promptSent.includes('GEMINI.md'));
+  assert.ok(sendRes.promptSent.includes('HANDOFF.md'));
+  assert.equal(sendRes.history.length, 1);
+
+  fs.rmSync(tmpRoot, { recursive: true, force: true });
+});

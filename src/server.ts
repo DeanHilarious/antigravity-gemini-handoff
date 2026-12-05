@@ -1,0 +1,294 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
+import { z } from 'zod';
+import { buildGeminiPrompt, writeHandoffFile } from './handoff.js';
+import { checkEnvironment, deliverToGeminiApp } from './macos.js';
+import { appendHistory, loadState, updatePrefs } from './state.js';
+
+const APP_URI = 'ui://gemini-handoff/app.html';
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+
+function parseDataDir(): string {
+  const arg = process.argv.find((item) => item.startsWith('--data-dir='));
+  if (arg) {
+    const value = arg.slice('--data-dir='.length).trim();
+    if (value) return value;
+  }
+  return path.join(os.homedir(), '.gemini', 'config', 'plugin-data', 'gemini-handoff');
+}
+
+function loadAppHtml(): string {
+  const envPath = process.env.GEMINI_HANDOFF_APP_HTML;
+  const candidates = [
+    ...(envPath ? [envPath] : []),
+    path.resolve(__dirname, 'app.html'),
+    path.resolve(__dirname, '..', 'dist', 'app.html'),
+  ];
+  for (const file of candidates) {
+    if (fs.existsSync(file)) {
+      return fs.readFileSync(file, 'utf8');
+    }
+  }
+  throw new Error(`UI bundle not found. Checked: ${candidates.join(', ')}`);
+}
+
+const dataDir = parseDataDir();
+
+const server = new McpServer(
+  {
+    name: 'gemini-handoff',
+    version: '0.1.0',
+  },
+  {
+    capabilities: {
+      resources: {},
+      tools: {},
+    },
+  },
+);
+
+server.registerResource(
+  'gemini-handoff-ui',
+  APP_URI,
+  {
+    title: 'Gemini 客户端接力面板',
+    description: 'Antigravity to Gemini macOS desktop app handoff UI',
+    mimeType: 'text/html;profile=mcp-app',
+  },
+  async () => ({
+    contents: [
+      {
+        uri: APP_URI,
+        mimeType: 'text/html;profile=mcp-app',
+        text: loadAppHtml(),
+        _meta: {
+          ui: {
+            prefersBorder: false,
+          },
+        },
+      },
+    ],
+  }),
+);
+
+server.registerTool(
+  'open_handoff_panel',
+  {
+    title: '发给 Gemini 客户端',
+    description:
+      'Open the Gemini Desktop App handoff panel (sidebar, side pane, or inline card) with optional prefilled task context.',
+    inputSchema: {
+      workspacePath: z.string().optional().describe('Local shared workspace directory path'),
+      taskTitle: z.string().optional().describe('Short title for this handoff task'),
+      taskPrompt: z.string().optional().describe('Instruction for the Gemini desktop app'),
+      completedSummary: z.string().optional().describe('Summary of work already done in Antigravity'),
+      changedFiles: z.array(z.string()).optional().describe('Modified file paths for HANDOFF.md'),
+      notes: z.string().optional().describe('Extra constraints or notes for Gemini'),
+    },
+    _meta: {
+      ui: {
+        resourceUri: APP_URI,
+      },
+      'com.google.antigravity/ui': {
+        entrypoints: [
+          { type: 'aux_pane', title: '发给 Gemini' },
+          { type: 'global', title: 'Gemini 接力' },
+        ],
+      },
+    },
+  },
+  async (args) => {
+    const state = loadState(dataDir);
+    const env = checkEnvironment();
+    const draft = {
+      workspacePath: args.workspacePath || state.prefs.workspacePath || process.cwd(),
+      taskTitle: args.taskTitle || '',
+      taskPrompt: args.taskPrompt || '',
+      completedSummary: args.completedSummary || '',
+      changedFiles: args.changedFiles || [],
+      notes: args.notes || '',
+    };
+
+    return {
+      content: [
+        {
+          type: 'text',
+          text: draft.taskPrompt
+            ? `已打开「Gemini 客户端接力」面板并预填任务（目录：${draft.workspacePath}）。点击按钮即可一键全自动粘贴并发送到 Gemini 客户端。`
+            : `已打开「Gemini 客户端接力」面板（当前目录：${draft.workspacePath}）。`,
+        },
+      ],
+      structuredContent: {
+        draft,
+        prefs: state.prefs,
+        history: state.history,
+        env,
+      },
+    };
+  },
+);
+
+server.registerTool(
+  'send_to_gemini_app',
+  {
+    title: '一键发送到 Gemini 客户端',
+    description:
+      'Write HANDOFF.md to the shared workspace, build the handoff prompt, activate /Applications/Gemini.app, and auto-paste + press Return.',
+    inputSchema: {
+      workspacePath: z.string().optional().describe('Local shared workspace directory path'),
+      taskTitle: z.string().optional().describe('Short title for HANDOFF.md'),
+      taskPrompt: z.string().min(1).describe('Task instruction to send to Gemini desktop app'),
+      completedSummary: z.string().optional().describe('Summary of completed work'),
+      changedFiles: z.array(z.string()).optional().describe('Modified file paths'),
+      notes: z.string().optional().describe('Extra constraints or reminders'),
+      writeHandoff: z.boolean().optional().describe('Whether to write HANDOFF.md (default: true)'),
+      autoSend: z.boolean().optional().describe('Auto-paste and press Return in Gemini.app (default: true)'),
+      newChat: z.boolean().optional().describe('Press Cmd+N before pasting (default: false)'),
+      pasteDelayMs: z.number().int().min(150).max(2000).optional().describe('Delay before pressing Return'),
+      dryRun: z.boolean().optional().describe('Test without touching clipboard or desktop UI'),
+    },
+  },
+  async (args) => {
+    const state = loadState(dataDir);
+    const workspacePath = (args.workspacePath ?? state.prefs.workspacePath ?? '').trim();
+    const writeHandoff = args.writeHandoff ?? state.prefs.writeHandoff;
+    const autoSend = args.autoSend ?? state.prefs.autoSend;
+    const newChat = args.newChat ?? state.prefs.newChat;
+    const pasteDelayMs = args.pasteDelayMs ?? state.prefs.pasteDelayMs;
+
+    let handoffPath: string | undefined;
+    if (writeHandoff && workspacePath) {
+      handoffPath = writeHandoffFile({
+        workspacePath,
+        taskTitle: args.taskTitle,
+        taskPrompt: args.taskPrompt,
+        completedSummary: args.completedSummary,
+        changedFiles: args.changedFiles,
+        notes: args.notes,
+      });
+    }
+
+    const promptSent = buildGeminiPrompt(
+      {
+        workspacePath,
+        taskTitle: args.taskTitle,
+        taskPrompt: args.taskPrompt,
+        completedSummary: args.completedSummary,
+        changedFiles: args.changedFiles,
+        notes: args.notes,
+      },
+      handoffPath,
+    );
+
+    const delivery = deliverToGeminiApp({
+      prompt: promptSent,
+      autoSend,
+      newChat,
+      pasteDelayMs,
+      dryRun: args.dryRun,
+    });
+
+    const nextState = appendHistory(dataDir, {
+      id: `${Date.now()}`,
+      createdAt: new Date().toISOString(),
+      workspacePath,
+      taskTitle: args.taskTitle?.trim() || args.taskPrompt.trim().slice(0, 36),
+      taskPrompt: args.taskPrompt.trim(),
+      handoffPath,
+      deliveryMode: delivery.deliveryMode,
+      delivered: delivery.delivered,
+      needsAccessibilityPermission: delivery.needsAccessibilityPermission,
+    });
+
+    return {
+      content: [
+        {
+          type: 'text',
+          text: [
+            delivery.message,
+            handoffPath ? `交接文件：${handoffPath}` : null,
+          ]
+            .filter(Boolean)
+            .join('\n'),
+        },
+      ],
+      structuredContent: {
+        delivery,
+        handoffPath: handoffPath ?? null,
+        promptSent,
+        prefs: nextState.prefs,
+        history: nextState.history,
+        env: checkEnvironment(),
+      },
+    };
+  },
+);
+
+server.registerTool(
+  'get_handoff_state',
+  {
+    title: 'Get handoff state',
+    description: 'Read persisted preferences, recent handoff history, and macOS Gemini app status.',
+    inputSchema: {},
+    _meta: {
+      ui: {
+        visibility: ['app'],
+      },
+    },
+  },
+  async () => {
+    const state = loadState(dataDir);
+    const env = checkEnvironment();
+    return {
+      content: [{ type: 'text', text: 'ok' }],
+      structuredContent: {
+        prefs: state.prefs,
+        history: state.history,
+        env,
+      },
+    };
+  },
+);
+
+server.registerTool(
+  'save_handoff_prefs',
+  {
+    title: 'Save handoff preferences',
+    description: 'Persist user preferences eagerly to plugin data.',
+    inputSchema: {
+      workspacePath: z.string().optional(),
+      writeHandoff: z.boolean().optional(),
+      autoSend: z.boolean().optional(),
+      newChat: z.boolean().optional(),
+      pasteDelayMs: z.number().int().min(150).max(2000).optional(),
+    },
+    _meta: {
+      ui: {
+        visibility: ['app'],
+      },
+    },
+  },
+  async (args) => {
+    const next = updatePrefs(dataDir, args);
+    return {
+      content: [{ type: 'text', text: 'saved' }],
+      structuredContent: {
+        prefs: next.prefs,
+      },
+    };
+  },
+);
+
+async function main() {
+  const transport = new StdioServerTransport();
+  await server.connect(transport);
+}
+
+main().catch((err) => {
+  console.error('[gemini-handoff] fatal:', err);
+  process.exit(1);
+});
